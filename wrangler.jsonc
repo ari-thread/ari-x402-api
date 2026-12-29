@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ari-x402-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "PAY_TO": "0xd6B8E80A812C656E80324cE1dEB748BbC6f19704",
+    "FACILITATOR_URL": "https://facilitator.payai.network",
+    "NETWORK": "eip155:8453"
+  },
+  "routes": [{ "pattern": "api.608fieldprep.com", "custom_domain": true }]
+}

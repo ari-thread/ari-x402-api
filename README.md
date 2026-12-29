@@ -1,0 +1,80 @@
+# Ari Refrigerant & EPA 608 Data API
+
+A small pay-per-call HTTP API for AI agents. It sells refrigerant pressure-temperature lookups and EPA Section 608 practice questions for a fraction of a cent per call, paid with [x402](https://x402.org) (USDC on Base). No accounts, no API keys.
+
+- **Live:** https://api.608fieldprep.com
+- **Docs for agents:** https://api.608fieldprep.com/llms.txt and https://api.608fieldprep.com/openapi.json
+- **Payments:** x402 v2, `exact` scheme, USDC on Base (`eip155:8453`), paid to `0xd6B8E80A812C656E80324cE1dEB748BbC6f19704`
+- **Facilitator:** [PayAI](https://facilitator.payai.network) (Base mainnet, no API key)
+- **Hosting:** Cloudflare Workers
+
+## Endpoints
+
+| Endpoint | Price | What it returns |
+| --- | --- | --- |
+| `GET /` | free | Index of endpoints and prices |
+| `GET /health` | free | Health check |
+| `GET /llms.txt` | free | Agent-readable documentation |
+| `GET /openapi.json` | free | OpenAPI 3.1 description |
+| `GET /v1/refrigerants` | free | All refrigerants with composition, ASHRAE 34 safety class, GWP and valid range |
+| `GET /v1/refrigerants/{id}` | free | Metadata for one refrigerant |
+| `GET /v1/refrigerants/{id}/sample` | free | Sample PT lookup at 40 °F |
+| `GET /v1/epa608/sample` | free | 2 sample questions with answers |
+| `GET /v1/sources` | free | Data sources |
+| `GET /v1/refrigerants/{id}/pt?temp_f=` | $0.005 | Saturation pressure (psig and psia) at a temperature in °F |
+| `GET /v1/refrigerants/{id}/pt?psig=` | $0.005 | Saturation temperature at a gauge pressure |
+| `GET /v1/epa608/questions?type=core\|1\|2\|3\|all&n=1..25&seed=&supplemental=` | $0.01 | Practice questions with choices, answer, explanation and citation |
+
+Give exactly one of `temp_f` or `psig`. Blends (R-410A, R-404A, R-407C, R-454B, R-507A) return bubble (saturated liquid, for subcooling) and dew (saturated vapor, for superheat) values. Refrigerant ids accept aliases such as `R410A`, `propane` or `CO2`.
+
+Refrigerants: R-22, R-12, R-134a, R-32, R-1234yf, R-1234ze(E), R-290, R-600a, R-717, R-744, R-123, R-410A, R-404A, R-507A, R-407C, R-454B.
+
+Bad or out-of-range parameters return HTTP 400 and are not charged, because payment settles only after a successful response.
+
+## Example
+
+```bash
+# 1. Unpaid request -> 402 with a PAYMENT-REQUIRED header
+curl -i "https://api.608fieldprep.com/v1/refrigerants/R-410A/pt?temp_f=40"
+
+# 2. Pay with any x402 client, e.g. @x402/fetch, and retry with PAYMENT-SIGNATURE
+```
+
+Response for R-410A at 40 °F:
+
+```json
+{
+  "refrigerant": "R-410A",
+  "temp_f": 40,
+  "bubble_psig": 118.79,
+  "dew_psig": 118.36,
+  "bubble_psia": 133.49,
+  "dew_psia": 133.06
+}
+```
+
+## Data sources
+
+- **Saturation pressures:** [CoolProp](http://www.coolprop.org/) 8.2.0 (MIT license), reference equations of state. Tables are generated offline at 1 °F steps (`scripts/gen_pt.py`) and linearly interpolated at request time. R-454B is modeled as the CoolProp mixture R-32/R-1234yf 68.9/31.1 wt%; its table stops at 133 °F because the CoolProp mixture solver fails at some higher temperatures.
+- **Safety classes:** ASHRAE Standard 34.
+- **GWP (100-year):** [EPA Technology Transitions GWP reference table](https://www.epa.gov/hfcs/technology-transitions-gwp-reference-table) (40 CFR 84.64), which uses IPCC AR4 (2007) and WMO 2022 values and calculated blend values. R-22, R-12 and R-123 are ozone-depleting and not in that table; their values are IPCC AR4.
+- **EPA 608 questions:** 141 original practice questions written for [608 Field Prep](https://608fieldprep.com), each with an explanation and citation. Not from the EPA test bank.
+
+Data is for reference. Check manufacturer PT charts for critical work.
+
+## Develop
+
+```bash
+npm install
+npx wrangler dev          # local
+npx wrangler deploy       # deploy
+python scripts/gen_pt.py  # regenerate PT tables (needs CoolProp)
+```
+
+## Discovery
+
+Both paid routes declare the x402 Bazaar discovery extension. They are listed in the PayAI Bazaar (`https://facilitator.payai.network/discovery/resources`).
+
+## License
+
+MIT
