@@ -1,6 +1,6 @@
 # Ari Refrigerant & EPA 608 Data API
 
-A small pay-per-call HTTP API for AI agents. It sells refrigerant pressure-temperature lookups and EPA Section 608 practice questions for a fraction of a cent per call, paid with [x402](https://x402.org) (USDC on Base). No accounts, no API keys.
+A small pay-per-call HTTP API for AI agents. It sells refrigerant pressure-temperature lookups for $0.005 per call and EPA Section 608 practice questions for $0.05 per question returned, paid with [x402](https://x402.org) (USDC on Base). No accounts, no API keys.
 
 - **Live:** https://api.608fieldprep.com
 - **Docs for agents:** https://api.608fieldprep.com/llms.txt and https://api.608fieldprep.com/openapi.json
@@ -23,13 +23,15 @@ A small pay-per-call HTTP API for AI agents. It sells refrigerant pressure-tempe
 | `GET /v1/sources` | free | Data sources |
 | `GET /v1/refrigerants/{id}/pt?temp_f=` | $0.005 | Saturation pressure (psig and psia) at a temperature in °F |
 | `GET /v1/refrigerants/{id}/pt?psig=` | $0.005 | Saturation temperature at a gauge pressure |
-| `GET /v1/epa608/questions?type=core\|1\|2\|3\|all&n=1..25&seed=&supplemental=` | $0.01 | Practice questions with choices, answer, explanation and citation |
+| `GET /v1/epa608/questions?type=core\|1\|2\|3\|all&n=1..10&seed=&supplemental=` | $0.05 per question | Practice questions with choices, answer, explanation and citation |
+
+EPA 608 questions cost $0.05 per question returned. `n` must be an integer from 1 to 10: 1 question costs $0.05, the default 5 questions cost $0.25, and the maximum of 10 costs $0.50. The price is calculated for each request and shown in its HTTP 402 response.
 
 Give exactly one of `temp_f` or `psig`. Blends (R-410A, R-404A, R-407C, R-454B, R-507A) return bubble (saturated liquid, for subcooling) and dew (saturated vapor, for superheat) values. Refrigerant ids accept aliases such as `R410A`, `propane` or `CO2`.
 
 Refrigerants: R-22, R-12, R-134a, R-32, R-1234yf, R-1234ze(E), R-290, R-600a, R-717, R-744, R-123, R-410A, R-404A, R-507A, R-407C, R-454B.
 
-Bad or out-of-range parameters return HTTP 400 and are not charged, because payment settles only after a successful response.
+Bad or out-of-range parameters return HTTP 400 before payment and are not charged.
 
 ## Example
 

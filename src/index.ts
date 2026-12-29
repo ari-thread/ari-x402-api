@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { HTTPFacilitatorClient } from "@x402/core/server";
+import type { HTTPRequestContext } from "@x402/core/http";
 import { declareDiscoveryExtension, bazaarResourceServerExtension } from "@x402/extensions/bazaar";
 import { refrigerantData, questions, findRefrigerant, type Question } from "./data";
 import { pressureAtTemp, tempAtPressure, summary, OutOfRange } from "./pt";
@@ -13,7 +14,45 @@ type Env = {
 };
 
 const PRICE_PT = "$0.005";
-const PRICE_QUESTIONS = "$0.01";
+const PRICE_PER_QUESTION = "$0.05";
+const MAX_QUESTIONS = 10;
+const DEFAULT_QUESTIONS = 5;
+const QUESTIONS_PRICE_DESC = `$0.05 per question returned (default 5 questions = $0.25; max 10 per call = $0.50)`;
+
+const json = (c: any, body: unknown, status = 200) =>
+  c.newResponse(JSON.stringify(body, null, 2), status, { "Content-Type": "application/json; charset=utf-8" });
+
+const SECTION: Record<string, Question["section"]> = { core: "core", "1": "type1", type1: "type1", "2": "type2", type2: "type2", "3": "type3", type3: "type3" };
+
+type QuestionQuery = { error: string } | { error?: undefined; typeRaw: string; pool: Question[]; n: number };
+
+function parseQuestions(url: string): QuestionQuery {
+  const params = new URL(url).searchParams;
+  const typeRaw = (params.get("type") || "all").toLowerCase();
+  let pool = questions;
+  if (typeRaw !== "all") {
+    const sec = Object.hasOwn(SECTION, typeRaw) ? SECTION[typeRaw] : undefined;
+    if (!sec) return { error: "type must be core, 1, 2, 3 or all" };
+    pool = pool.filter((q) => q.section === sec);
+  }
+  if ((params.get("supplemental") || "true").toLowerCase() === "false") pool = pool.filter((q) => !q.supplemental);
+  const values = params.getAll("n");
+  const raw = values.length ? values[0] : undefined;
+  let n = DEFAULT_QUESTIONS;
+  if (raw !== undefined) {
+    if (values.length !== 1 || !/^[0-9]+$/.test(raw)) return { error: `n must be a single integer from 1 to ${MAX_QUESTIONS}` };
+    n = Number(raw);
+  }
+  if (!Number.isInteger(n) || n < 1 || n > MAX_QUESTIONS) return { error: `n must be an integer from 1 to ${MAX_QUESTIONS}` };
+  return { typeRaw, pool, n: Math.min(n, pool.length) };
+}
+
+function questionsPrice(url: string): string {
+  const q = parseQuestions(url);
+  if (q.error !== undefined) throw new Error(q.error);
+  return `$${(q.n * 5 / 100).toFixed(2)}`;
+}
+
 const SERVICE = "Ari Refrigerant & EPA 608 Data";
 const TAGS = ["refrigerant", "hvac", "pressure-temperature", "epa-608", "data"];
 
@@ -96,9 +135,9 @@ function buildMiddleware(env: Env) {
       }),
     },
     "GET /v1/epa608/questions": {
-      accepts: [{ scheme: "exact" as const, price: PRICE_QUESTIONS, network, payTo }],
+      accepts: [{ scheme: "exact" as const, price: (context: HTTPRequestContext) => questionsPrice(context.adapter.getUrl()), network, payTo }],
       description:
-        "EPA Section 608 practice questions (original content) with choices, correct answer, explanation and citation. Filter by type=core|1|2|3, choose n (1-25).",
+        `EPA Section 608 practice questions (original content) with choices, correct answer, explanation and citation. Filter by type=core|1|2|3, choose n (1-${MAX_QUESTIONS}, default ${DEFAULT_QUESTIONS}). Price: $0.05 per question returned.`,
       mimeType: "application/json",
       serviceName: SERVICE,
       tags: ["epa-608", "hvac", "certification", "practice-questions", "quiz"],
@@ -107,18 +146,19 @@ function buildMiddleware(env: Env) {
         inputSchema: {
           properties: {
             type: { type: "string", enum: ["core", "1", "2", "3", "all"], description: "Exam section" },
-            n: { type: "integer", minimum: 1, maximum: 25, description: "Number of questions (default 5)" },
+            n: { type: "integer", minimum: 1, maximum: MAX_QUESTIONS, default: DEFAULT_QUESTIONS, description: "Number of questions (default 5, maximum 10). Price is $0.05 per question returned." },
             seed: { type: "string", description: "Optional seed for a repeatable random selection" },
             supplemental: { type: "boolean", description: "Include AIM Act supplemental questions (default true)" },
           },
         },
         output: { example: { type: "core", count: 1, questions: [qExample] } },
       }),
-      unpaidResponseBody: async () => ({
+      unpaidResponseBody: async (context: HTTPRequestContext) => ({
         contentType: "application/json",
         body: {
           error: "payment_required",
-          price: PRICE_QUESTIONS,
+          price: questionsPrice(context.adapter.getUrl()),
+          price_per_question: PRICE_PER_QUESTION,
           how: "Pay via x402 (USDC on Base). See the PAYMENT-REQUIRED header.",
           free_sample: "/v1/epa608/sample",
           docs: "/llms.txt",
@@ -130,13 +170,35 @@ function buildMiddleware(env: Env) {
 }
 
 app.use("*", async (c, next) => {
+  // Reject invalid paid-request parameters before asking for or verifying payment.
+  if (c.req.method === "GET" || c.req.method === "HEAD") {
+    let path = c.req.path;
+    try { path = decodeURIComponent(path); } catch {}
+    if (path === "/v1/epa608/questions" || path === "/v1/epa608/questions/") {
+      const q = parseQuestions(c.req.url);
+      if (q.error !== undefined) return json(c, { error: "bad_request", message: q.error }, 400);
+    }
+    const match = /^\/v1\/refrigerants\/([^/]+)\/pt\/?$/.exec(path);
+    if (match) {
+      const r = findRefrigerant(match[1]);
+      if (!r) return json(c, { error: "unknown_refrigerant", see: "/v1/refrigerants" }, 404);
+      const t = c.req.query("temp_f");
+      const p = c.req.query("psig");
+      if ((t === undefined) === (p === undefined)) {
+        return json(c, { error: "bad_request", message: "Provide exactly one of temp_f or psig." }, 400);
+      }
+      try {
+        if (t !== undefined) pressureAtTemp(r, Number(t)); else tempAtPressure(r, Number(p));
+      } catch (e) {
+        if (e instanceof OutOfRange) return json(c, { error: "out_of_range", message: e.message }, 400);
+        throw e;
+      }
+    }
+  }
   const key = `${c.env.PAY_TO}|${c.env.FACILITATOR_URL}|${c.env.NETWORK}`;
   if (!cached || cached.key !== key) cached = { key, mw: buildMiddleware(c.env) };
   return cached.mw(c, next);
 });
-
-const json = (c: any, body: unknown, status = 200) =>
-  c.newResponse(JSON.stringify(body, null, 2), status, { "Content-Type": "application/json; charset=utf-8" });
 
 function base(c: any) {
   const u = new URL(c.req.url);
@@ -163,7 +225,7 @@ app.get("/", (c) =>
       },
       paid: {
         "GET /v1/refrigerants/{id}/pt?temp_f=|psig=": `${PRICE_PT} per call`,
-        "GET /v1/epa608/questions?type=core|1|2|3&n=": `${PRICE_QUESTIONS} per call`,
+        "GET /v1/epa608/questions?type=core|1|2|3|all&n=": QUESTIONS_PRICE_DESC,
       },
     },
     related: "https://608fieldprep.com",
@@ -212,8 +274,6 @@ app.get("/v1/refrigerants/:id/pt", (c) => {
   }
 });
 
-const SECTION: Record<string, Question["section"]> = { core: "core", "1": "type1", type1: "type1", "2": "type2", type2: "type2", "3": "type3", type3: "type3" };
-
 function mulberry32(seed: number) {
   return () => {
     seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
@@ -234,24 +294,16 @@ app.get("/v1/epa608/sample", (c) =>
     bank_size: questions.length,
     sections: Object.fromEntries(["core", "type1", "type2", "type3"].map((s) => [s, questions.filter((q) => q.section === s).length])),
     questions: [questions.find((q) => q.id === "C-001"), questions.find((q) => q.section === "type2")],
-    paid_endpoint: "/v1/epa608/questions?type=core|1|2|3&n=1..25",
-    price: PRICE_QUESTIONS,
+    paid_endpoint: "/v1/epa608/questions?type=core|1|2|3&n=1..10",
+    price: PRICE_PER_QUESTION,
+    price_unit: "per question",
   }),
 );
 
 app.get("/v1/epa608/questions", (c) => {
-  const typeRaw = (c.req.query("type") || "all").toLowerCase();
-  let pool = questions;
-  if (typeRaw !== "all") {
-    const sec = SECTION[typeRaw];
-    if (!sec) return json(c, { error: "bad_request", message: "type must be core, 1, 2, 3 or all" }, 400);
-    pool = pool.filter((q) => q.section === sec);
-  }
-  if ((c.req.query("supplemental") || "true").toLowerCase() === "false") pool = pool.filter((q) => !q.supplemental);
-  const nRaw = c.req.query("n");
-  let n = nRaw === undefined ? 5 : Number(nRaw);
-  if (!Number.isInteger(n) || n < 1) return json(c, { error: "bad_request", message: "n must be an integer >= 1" }, 400);
-  n = Math.min(n, 25, pool.length);
+  const q = parseQuestions(c.req.url);
+  if (q.error !== undefined) return json(c, { error: "bad_request", message: q.error }, 400);
+  const { typeRaw, pool, n } = q;
   const seed = c.req.query("seed");
   const rnd = seed !== undefined ? mulberry32(hashStr(seed)) : Math.random;
   const arr = pool.slice();
@@ -281,7 +333,7 @@ app.get("/llms.txt", (c) => {
   - {id}: R-22, R-12, R-134a, R-32, R-1234yf, R-1234ze(E), R-290, R-600a, R-717, R-744, R-123, R-410A, R-404A, R-507A, R-407C, R-454B (aliases like R410A work).
   - Blends return bubble (liquid) and dew (vapor) values.
   - Pressures in psig (gauge). psia = psig + 14.6959.
-- GET ${b}/v1/epa608/questions?type=core|1|2|3|all&n=5&seed=abc&supplemental=true — EPA 608 practice questions with answer, explanation and citation. n up to 25. Price ${PRICE_QUESTIONS}.
+- GET ${b}/v1/epa608/questions?type=core|1|2|3|all&n=5&seed=abc&supplemental=true — EPA 608 practice questions with answer, explanation and citation. Price: ${QUESTIONS_PRICE_DESC}. n must be an integer from 1 to 10 (default 5); other values return HTTP 400 without charge.
 
 ## Free endpoints
 
@@ -300,7 +352,7 @@ app.get("/llms.txt", (c) => {
 2. Sign the payment with an x402 client and retry with the PAYMENT-SIGNATURE header.
 3. The response includes the data and a PAYMENT-RESPONSE header with the settlement transaction.
 
-Invalid parameters on paid endpoints return HTTP 400 and are not charged (settlement happens only after a successful response).
+Invalid parameters on paid endpoints return HTTP 400 before payment and are not charged.
 
 ## Sources
 
@@ -340,15 +392,16 @@ app.get("/openapi.json", (c) => {
       },
       "/v1/epa608/questions": {
         get: {
-          summary: `EPA 608 practice questions (${PRICE_QUESTIONS}, x402)`,
+          summary: "EPA 608 practice questions ($0.05 per question, x402)",
+          description: QUESTIONS_PRICE_DESC,
           parameters: [
             { name: "type", in: "query", schema: { type: "string", enum: ["core", "1", "2", "3", "all"] } },
-            { name: "n", in: "query", schema: { type: "integer", minimum: 1, maximum: 25, default: 5 } },
+            { name: "n", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_QUESTIONS, default: DEFAULT_QUESTIONS }, description: "Number of questions to return. Price is $0.05 per question returned." },
             { name: "seed", in: "query", schema: { type: "string" } },
             { name: "supplemental", in: "query", schema: { type: "boolean", default: true } },
           ],
           responses: { "200": { description: "OK" }, "400": { description: "Bad parameter (not charged)" }, "402": pay402 },
-          "x-payment-info": { protocols: ["x402"], price: PRICE_QUESTIONS, network: "eip155:8453", asset: "USDC" },
+          "x-payment-info": { protocols: ["x402"], price: PRICE_PER_QUESTION, unit: "per question", quantityParameter: "n", defaultPrice: "$0.25", maxPrice: "$0.50", network: "eip155:8453", asset: "USDC" },
         },
       },
       "/v1/epa608/sample": { get: { summary: "2 free sample questions", responses: { "200": { description: "OK" } } } },
