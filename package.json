@@ -1,13 +1,14 @@
 {
   "name": "x402-api",
   "version": "1.0.0",
-  "description": "",
+  "description": "Ari refrigerant PT and certification practice questions API (x402)",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node tests/run.mjs",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "gentables": ".venv/bin/python scripts/gen_pt.py"
+    "gentables": ".venv/bin/python scripts/gen_pt.py",
+    "genquestions": "node scripts/gen_questions.mjs"
   },
   "keywords": [],
   "author": "",

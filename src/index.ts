@@ -6,6 +6,7 @@ import type { HTTPRequestContext } from "@x402/core/http";
 import { declareDiscoveryExtension, bazaarResourceServerExtension } from "@x402/extensions/bazaar";
 import { refrigerantData, questions, findRefrigerant, type Question } from "./data";
 import { pressureAtTemp, tempAtPressure, summary, OutOfRange } from "./pt";
+import { banks, bankTypes, bankSamples, type Bank, type PracticeQuestion } from "./banks";
 
 type Env = {
   PAY_TO: string;
@@ -53,7 +54,37 @@ function questionsPrice(url: string): string {
   return `$${(q.n * 5 / 100).toFixed(2)}`;
 }
 
-const SERVICE = "Ari Refrigerant & EPA 608 Data";
+type BankQuery = { error: string } | { error?: undefined; typeRaw: string; pool: PracticeQuestion[]; n: number };
+
+function parseBank(bank: Bank, url: string): BankQuery {
+  const params = new URL(url).searchParams;
+  const typeRaw = (params.get("type") || "all").toLowerCase();
+  let pool = bank.questions;
+  if (typeRaw !== "all") {
+    if (!Object.hasOwn(bank.sections, typeRaw)) {
+      const types = bankTypes(bank);
+      return { error: `type must be ${types.slice(0, -1).join(", ")} or all` };
+    }
+    pool = pool.filter((q) => q.section === typeRaw);
+  }
+  const values = params.getAll("n");
+  const raw = values.length ? values[0] : undefined;
+  let n = DEFAULT_QUESTIONS;
+  if (raw !== undefined) {
+    if (values.length !== 1 || !/^[0-9]+$/.test(raw)) return { error: `n must be a single integer from 1 to ${MAX_QUESTIONS}` };
+    n = Number(raw);
+  }
+  if (!Number.isInteger(n) || n < 1 || n > MAX_QUESTIONS) return { error: `n must be an integer from 1 to ${MAX_QUESTIONS}` };
+  return { typeRaw, pool, n: Math.min(n, pool.length) };
+}
+
+function bankPrice(bank: Bank, url: string): string {
+  const q = parseBank(bank, url);
+  if (q.error !== undefined) throw new Error(q.error);
+  return `$${(q.n * 5 / 100).toFixed(2)}`;
+}
+
+const SERVICE = "Ari Refrigerant & Exam Data"; // x402 serviceName limit: 32 characters
 const TAGS = ["refrigerant", "hvac", "pressure-temperature", "epa-608", "data"];
 
 const SOURCES = [
@@ -76,6 +107,14 @@ const SOURCES = [
   {
     what: "EPA 608 questions",
     source: "Original practice questions written for 608 Field Prep (https://608fieldprep.com), each with an explanation and a citation to the underlying rule or standard (e.g. 40 CFR Part 82 Subpart F). Not from the EPA test bank.",
+  },
+  {
+    what: "EPA 609 questions",
+    source: "Original motor vehicle air conditioning (MVAC) practice questions written for 609 Field Prep (https://608fieldprep.com/609/), each with an explanation and a citation to the underlying rule or standard (e.g. 40 CFR Part 82 Subpart B). Not from an EPA or certification program test bank.",
+  },
+  {
+    what: "FAA Part 107 questions",
+    source: "Original remote pilot practice questions written for Part 107 Field Prep (https://part107-prep-28h.pages.dev), each with an explanation and a citation to the underlying rule or standard (e.g. 14 CFR Part 107). Not from the FAA knowledge test. Not affiliated with the FAA.",
   },
 ];
 
@@ -166,7 +205,40 @@ function buildMiddleware(env: Env) {
       }),
     },
   };
-  return paymentMiddleware(routes, server);
+  const bankRoutes = Object.fromEntries(banks.map((bank) => {
+    const firstType = Object.keys(bank.sections)[0];
+    return [`GET /v1/${bank.slug}/questions`, {
+      accepts: [{ scheme: "exact" as const, price: (context: HTTPRequestContext) => bankPrice(bank, context.adapter.getUrl()), network, payTo }],
+      description:
+        `${bank.summary} (original content) with choices, correct answer, explanation and citation. Filter by type=${bankTypes(bank).join("|")}, choose n (1-${MAX_QUESTIONS}, default ${DEFAULT_QUESTIONS}). Price: $0.05 per question returned.`,
+      mimeType: "application/json",
+      serviceName: SERVICE,
+      tags: bank.tags,
+      extensions: declareDiscoveryExtension({
+        input: { type: firstType, n: 5 },
+        inputSchema: {
+          properties: {
+            type: { type: "string", enum: bankTypes(bank), description: "Exam section" },
+            n: { type: "integer", minimum: 1, maximum: MAX_QUESTIONS, default: DEFAULT_QUESTIONS, description: "Number of questions (default 5, maximum 10). Price is $0.05 per question returned." },
+            seed: { type: "string", description: "Optional seed for a repeatable random selection" },
+          },
+        },
+        output: { example: { type: firstType, count: 1, questions: [bankSamples(bank)[0]] } },
+      }),
+      unpaidResponseBody: async (context: HTTPRequestContext) => ({
+        contentType: "application/json",
+        body: {
+          error: "payment_required",
+          price: bankPrice(bank, context.adapter.getUrl()),
+          price_per_question: PRICE_PER_QUESTION,
+          how: "Pay via x402 (USDC on Base). See the PAYMENT-REQUIRED header.",
+          free_sample: `/v1/${bank.slug}/sample`,
+          docs: "/llms.txt",
+        },
+      }),
+    }];
+  }));
+  return paymentMiddleware({ ...routes, ...bankRoutes }, server);
 }
 
 app.use("*", async (c, next) => {
@@ -177,6 +249,12 @@ app.use("*", async (c, next) => {
     if (path === "/v1/epa608/questions" || path === "/v1/epa608/questions/") {
       const q = parseQuestions(c.req.url);
       if (q.error !== undefined) return json(c, { error: "bad_request", message: q.error }, 400);
+    }
+    for (const bank of banks) {
+      if (path === `/v1/${bank.slug}/questions` || path === `/v1/${bank.slug}/questions/`) {
+        const q = parseBank(bank, c.req.url);
+        if (q.error !== undefined) return json(c, { error: "bad_request", message: q.error }, 400);
+      }
     }
     const match = /^\/v1\/refrigerants\/([^/]+)\/pt\/?$/.exec(path);
     if (match) {
@@ -209,7 +287,7 @@ app.get("/", (c) =>
   json(c, {
     service: SERVICE,
     description:
-      "Pay-per-call data API for AI agents: refrigerant pressure-temperature lookups and EPA 608 practice questions. Payments via x402 (USDC on Base).",
+      "Pay-per-call data API for AI agents: refrigerant pressure-temperature lookups and EPA 608, EPA 609 (MVAC) and FAA Part 107 (drone pilot) practice questions. Payments via x402 (USDC on Base).",
     payment: { protocol: "x402", version: 2, scheme: "exact", network: c.env.NETWORK || "eip155:8453", asset: "USDC", payTo: c.env.PAY_TO },
     endpoints: {
       free: {
@@ -221,18 +299,25 @@ app.get("/", (c) =>
         "GET /v1/refrigerants/{id}": "one refrigerant's metadata",
         "GET /v1/refrigerants/{id}/sample": "free sample PT lookup at 40 °F",
         "GET /v1/epa608/sample": "2 free sample questions with answers",
+        ...Object.fromEntries(banks.map((bank) => [`GET /v1/${bank.slug}/sample`, `2 free ${bank.name} sample questions with answers and a list of sections`])),
         "GET /v1/sources": "data sources",
       },
       paid: {
         "GET /v1/refrigerants/{id}/pt?temp_f=|psig=": `${PRICE_PT} per call`,
         "GET /v1/epa608/questions?type=core|1|2|3|all&n=": QUESTIONS_PRICE_DESC,
+        ...Object.fromEntries(banks.map((bank) => [`GET /v1/${bank.slug}/questions?type=${bankTypes(bank).join("|")}&n=`, QUESTIONS_PRICE_DESC])),
       },
     },
     related: "https://608fieldprep.com",
+    related_sites: {
+      epa608: "https://608fieldprep.com",
+      epa609: "https://608fieldprep.com/609/",
+      part107: "https://part107-prep-28h.pages.dev",
+    },
   }),
 );
 
-app.get("/health", (c) => json(c, { ok: true, refrigerants: refrigerantData.refrigerants.length, questions: questions.length }));
+app.get("/health", (c) => json(c, { ok: true, refrigerants: refrigerantData.refrigerants.length, questions: questions.length, ...Object.fromEntries(banks.map((bank) => [bank.slug, bank.questions.length])) }));
 
 app.get("/v1/sources", (c) => json(c, { sources: SOURCES }));
 
@@ -320,6 +405,40 @@ app.get("/v1/epa608/questions", (c) => {
   });
 });
 
+for (const bank of banks) {
+  app.get(`/v1/${bank.slug}/sample`, (c) =>
+    json(c, {
+      sample: true,
+      bank_size: bank.questions.length,
+      sections: Object.fromEntries(Object.keys(bank.sections).map((section) => [section, bank.questions.filter((q) => q.section === section).length])),
+      questions: bankSamples(bank),
+      paid_endpoint: `/v1/${bank.slug}/questions?type=${bankTypes(bank).join("|")}&n=1..10`,
+      price: PRICE_PER_QUESTION,
+      price_unit: "per question",
+    }),
+  );
+
+  app.get(`/v1/${bank.slug}/questions`, (c) => {
+    const q = parseBank(bank, c.req.url);
+    if (q.error !== undefined) return json(c, { error: "bad_request", message: q.error }, 400);
+    const { typeRaw, pool, n } = q;
+    const seed = c.req.query("seed");
+    const rnd = seed !== undefined ? mulberry32(hashStr(seed)) : Math.random;
+    const arr = pool.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return json(c, {
+      type: typeRaw,
+      count: n,
+      pool_size: pool.length,
+      questions: arr.slice(0, n).map((item) => ({ ...item, answer: item.choices[item.answerIndex] })),
+      note: bank.note,
+    });
+  });
+}
+
 app.get("/llms.txt", (c) => {
   const b = base(c);
   const txt = `# ${SERVICE}
@@ -334,6 +453,7 @@ app.get("/llms.txt", (c) => {
   - Blends return bubble (liquid) and dew (vapor) values.
   - Pressures in psig (gauge). psia = psig + 14.6959.
 - GET ${b}/v1/epa608/questions?type=core|1|2|3|all&n=5&seed=abc&supplemental=true — EPA 608 practice questions with answer, explanation and citation. Price: ${QUESTIONS_PRICE_DESC}. n must be an integer from 1 to 10 (default 5); other values return HTTP 400 without charge.
+${banks.map((bank) => "- GET " + b + "/v1/" + bank.slug + "/questions?type=" + bankTypes(bank).join("|") + "&n=5&seed=abc — " + bank.summary + " with answer, explanation and citation. Price: " + QUESTIONS_PRICE_DESC + ". n must be an integer from 1 to 10 (default 5); other values return HTTP 400 without charge.\n  - type: " + Object.entries(bank.sections).map(([key, label]) => key + " (" + label + ")").join(", ") + ", or all (default). If a section has fewer questions than requested, only the available questions are returned and charged.").join("\n")}
 
 ## Free endpoints
 
@@ -344,6 +464,7 @@ app.get("/llms.txt", (c) => {
 - GET ${b}/v1/refrigerants/{id} — metadata
 - GET ${b}/v1/refrigerants/{id}/sample — free PT sample at 40 °F
 - GET ${b}/v1/epa608/sample — 2 free sample questions
+${banks.map((bank) => "- GET " + b + "/v1/" + bank.slug + "/sample — 2 free " + bank.name + " sample questions and section counts").join("\n")}
 - GET ${b}/v1/sources — data sources
 
 ## How to pay
@@ -371,7 +492,7 @@ app.get("/openapi.json", (c) => {
     info: {
       title: SERVICE,
       version: "1.0.0",
-      description: "Pay-per-call refrigerant PT data and EPA 608 practice questions via x402 (USDC on Base).",
+      description: "Pay-per-call refrigerant PT data and EPA 608, EPA 609 (MVAC) and FAA Part 107 (drone pilot) practice questions via x402 (USDC on Base).",
     },
     servers: [{ url: b }],
     paths: {
@@ -405,6 +526,22 @@ app.get("/openapi.json", (c) => {
         },
       },
       "/v1/epa608/sample": { get: { summary: "2 free sample questions", responses: { "200": { description: "OK" } } } },
+      ...Object.fromEntries(banks.flatMap((bank) => [
+        [`/v1/${bank.slug}/questions`, {
+          get: {
+            summary: `${bank.name} practice questions ($0.05 per question, x402)`,
+            description: bank.summary + ". " + QUESTIONS_PRICE_DESC + ". If a section has fewer questions than requested, only the available questions are returned and charged.",
+            parameters: [
+              { name: "type", in: "query", schema: { type: "string", enum: bankTypes(bank), default: "all" }, description: Object.entries(bank.sections).map(([key, label]) => key + ": " + label).join("; ") },
+              { name: "n", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_QUESTIONS, default: DEFAULT_QUESTIONS }, description: "Number of questions to return. Price is $0.05 per question returned." },
+              { name: "seed", in: "query", schema: { type: "string" }, description: "Optional seed for a repeatable random selection" },
+            ],
+            responses: { "200": { description: "OK" }, "400": { description: "Bad parameter (not charged)" }, "402": pay402 },
+            "x-payment-info": { protocols: ["x402"], price: PRICE_PER_QUESTION, unit: "per question", quantityParameter: "n", defaultPrice: "$0.25", maxPrice: "$0.50", network: "eip155:8453", asset: "USDC" },
+          },
+        }],
+        [`/v1/${bank.slug}/sample`, { get: { summary: `2 free ${bank.name} sample questions`, responses: { "200": { description: "OK" } } } }],
+      ])),
       "/v1/sources": { get: { summary: "Data sources", responses: { "200": { description: "OK" } } } },
       "/health": { get: { summary: "Health", responses: { "200": { description: "OK" } } } },
     },
