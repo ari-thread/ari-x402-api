@@ -128,7 +128,7 @@ export function buildOpenApiSpec(baseUrl: string) {
           summary: "Decoded aviation METAR and optional TAF ($0.002, x402)",
           description: "Decoded METAR observations (and optional TAF forecasts) for 1 to 10 ICAO airport IDs from AviationWeather.gov, cached 10 minutes. Not for flight planning.",
           parameters: [
-            { name: "ids", in: "query", required: true, schema: { type: "string" }, example: "KPHL,KJFK", description: "1-10 comma-separated 4-char ICAO station IDs" },
+            { name: "ids", in: "query", required: true, schema: { type: "string" }, example: "KDEN,KJFK", description: "1-10 comma-separated 4-char ICAO station IDs" },
             { name: "taf", in: "query", schema: { type: "boolean", default: false }, description: "Include decoded TAF forecasts" },
           ],
           responses: { "200": { description: "OK" }, "400": { description: "Bad parameter (not charged)" }, "402": pay402, "503": { description: "Upstream unavailable (not charged)" } },

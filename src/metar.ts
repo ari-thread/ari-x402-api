@@ -4,12 +4,12 @@ const AWC_UA = "FieldDataAPI/1.0 (ari.thread1@gmail.com)";
 export function parseMetarParams(url: string): { error: string } | { error?: undefined; ids: string[]; includeTaf: boolean } {
   const params = new URL(url).searchParams;
   const raw = params.get("ids")?.trim();
-  if (!raw) return { error: "ids is required: 1 to 10 comma-separated 4-character ICAO station IDs (e.g. KPHL,KJFK)." };
+  if (!raw) return { error: "ids is required: 1 to 10 comma-separated 4-character ICAO station IDs (e.g. KDEN,KJFK)." };
   const parts = raw.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
   const unique = [...new Set(parts)];
   if (unique.length < 1 || unique.length > 10) return { error: "Provide between 1 and 10 ICAO station IDs." };
   for (const id of unique) {
-    if (!/^[A-Z0-9]{4}$/.test(id)) return { error: `Invalid ICAO station ID '${id}'. Expected 4 alphanumeric characters (e.g. KPHL).` };
+    if (!/^[A-Z0-9]{4}$/.test(id)) return { error: `Invalid ICAO station ID '${id}'. Expected 4 alphanumeric characters (e.g. KDEN).` };
   }
   const tafRaw = (params.get("taf") || "false").trim().toLowerCase();
   if (tafRaw !== "true" && tafRaw !== "false") return { error: "taf must be true or false." };
@@ -108,12 +108,28 @@ export async function fetchMetarTaf(q: { ids: string[]; includeTaf: boolean }) {
 export function metarSample() {
   return {
     sample: true,
-    requested_ids: ["KPHL"],
+    requested_ids: ["KDEN", "KJFK"],
     metars: [
       {
-        icao: "KPHL",
-        name: "Philadelphia Intl, PA, US",
-        observed_at: "2026-12-30T09:00:00.000Z",
+        icao: "KDEN",
+        name: "Denver Intl, CO, US",
+        observed_at: "2026-12-30T08:53:00.000Z",
+        temp_c: -1.1,
+        dewpoint_c: -13.9,
+        wind_dir_deg: 210,
+        wind_speed_kt: 10,
+        wind_gust_kt: null,
+        visibility_sm: "10+",
+        altimeter_hpa: 1010.6,
+        flight_category: "VFR",
+        weather: null,
+        clouds: [],
+        raw_metar: "METAR KDEN 300853Z 21010KT 10SM CLR M01/M14 A2984",
+      },
+      {
+        icao: "KJFK",
+        name: "New York/JF Kennedy Intl, NY, US",
+        observed_at: "2026-12-30T08:51:00.000Z",
         temp_c: 1.7,
         dewpoint_c: 0.6,
         wind_dir_deg: 340,
@@ -124,10 +140,10 @@ export function metarSample() {
         flight_category: "MVFR",
         weather: "-RA -SN BR",
         clouds: [{ cover: "BKN", base: 2200 }, { cover: "OVC", base: 2700 }],
-        raw_metar: "METAR KPHL 300851Z 34009KT 6SM -RASN BR BKN022 OVC027 02/01 A2981",
+        raw_metar: "METAR KJFK 300851Z 34009KT 6SM -RASN BR BKN022 OVC027 02/01 A2981",
       },
     ],
-    paid_endpoint: "/v1/aviation/metar?ids=KPHL,KJFK&taf=false",
+    paid_endpoint: "/v1/aviation/metar?ids=KDEN,KJFK&taf=false",
     price: "$0.002",
     disclaimer: METAR_DISCLAIMER,
   };

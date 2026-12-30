@@ -130,12 +130,12 @@ globalThis.fetch = async (input, init) => {
   }
   if (url.includes("aviationweather.gov/api/data/metar")) {
     return new Response(JSON.stringify([{
-      icaoId: "KPHL", name: "Philadelphia Intl", reportTime: "2026-12-30T09:00:00Z", temp: 1.7, dewp: 0.6, wdir: 340, wspd: 9, visib: 6, altim: 1009.6, fltCat: "MVFR", rawOb: "METAR KPHL ...", clouds: [],
+      icaoId: "KDEN", name: "Denver Intl", reportTime: "2026-12-30T09:00:00Z", temp: 1.7, dewp: 0.6, wdir: 340, wspd: 9, visib: 6, altim: 1009.6, fltCat: "MVFR", rawOb: "METAR KDEN ...", clouds: [],
     }]), { headers: { "content-type": "application/json" } });
   }
   if (url.includes("aviationweather.gov/api/data/taf")) {
     return new Response(JSON.stringify([{
-      icaoId: "KPHL", issueTime: "2026-12-30T08:35:00Z", validTimeFrom: 1798621200, validTimeTo: 1798718400, rawTAF: "TAF KPHL ...", fcsts: [],
+      icaoId: "KDEN", issueTime: "2026-12-30T08:35:00Z", validTimeFrom: 1798621200, validTimeTo: 1798718400, rawTAF: "TAF KDEN ...", fcsts: [],
     }]), { headers: { "content-type": "application/json" } });
   }
   throw new Error("unexpected fetch " + url);
@@ -267,11 +267,11 @@ assert.equal(db.tfrs.size, 2);
 
 // 5. Aviation METAR & TAF
 {
-  const { r, before } = await paidGet("/v1/aviation/metar?ids=KPHL&taf=true", "2000");
+  const { r, before } = await paidGet("/v1/aviation/metar?ids=KDEN&taf=true", "2000");
   assert.equal(r.status, 200);
   const body = await r.json();
-  assert.equal(body.metars[0].icao, "KPHL");
-  assert.equal(body.tafs[0].icao, "KPHL");
+  assert.equal(body.metars[0].icao, "KDEN");
+  assert.equal(body.tafs[0].icao, "KDEN");
   assert.ok(body.disclaimer.includes("Not for flight planning"));
   assert.equal(settlements().length, before + 1);
 

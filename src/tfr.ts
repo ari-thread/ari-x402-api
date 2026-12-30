@@ -426,7 +426,7 @@ export async function queryTfrSample(db?: D1Database) {
   if (db) {
     try {
       const fresh = await getFreshness(db);
-      const row = await db.prepare("SELECT * FROM tfrs WHERE status = 'active' ORDER BY last_seen_at DESC LIMIT 1").first();
+      const row = await db.prepare("SELECT * FROM tfrs WHERE status = 'active' AND state IN ('NV', 'CO', 'CA', 'TX', 'WA', 'OR', 'AZ', 'UT') ORDER BY CASE WHEN state = 'NV' THEN 0 ELSE 1 END, last_seen_at DESC, notam_id ASC LIMIT 1").first();
       const countRow = await db.prepare("SELECT COUNT(*) as c FROM tfrs WHERE status = 'active'").first<{ c: number }>();
       if (fresh.ok && row) {
         return {

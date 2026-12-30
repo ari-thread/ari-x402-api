@@ -25,7 +25,7 @@ All paid endpoints return HTTP `402 Payment Required` with a `PAYMENT-REQUIRED` 
 | `GET /v1/tfr/history?state=&type=&from=&to=&limit=` | $0.005 | Observed FAA TFR history (including expired TFRs) since snapshot collection began. |
 | `GET /v1/tides?station=\|lat=&lon=&date=&days=1..7` | $0.002 | NOAA CO-OPS high/low tide predictions (feet, MLLW, local time; 3,502 US stations). Not for navigation. |
 | `GET /v1/us/business-days?op=count\|add\|check\|holidays` | $0.002 | US federal holidays & business days (OPM rules, weekend-observed dates, 2021–2030). |
-| `GET /v1/aviation/metar?ids=KPHL,KJFK&taf=false` | $0.002 | Decoded METAR & optional TAF for 1–10 ICAO IDs (10-min cache). Not for flight planning. |
+| `GET /v1/aviation/metar?ids=KDEN,KJFK&taf=false` | $0.002 | Decoded METAR & optional TAF for 1–10 ICAO IDs (10-min cache). Not for flight planning. |
 
 ### Technical Reference & Study Datasets
 

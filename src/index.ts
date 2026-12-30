@@ -294,7 +294,7 @@ function buildMiddleware(env: Env): CachedMw {
       serviceName: SERVICE,
       tags: ["aviation", "metar", "taf", "weather", "icao"],
       extensions: declareDiscoveryExtension({
-        input: { ids: "KPHL,KJFK", taf: false },
+        input: { ids: "KDEN,KJFK", taf: false },
         inputSchema: { properties: { ids: { type: "string", description: "1-10 comma-separated ICAO IDs" }, taf: { type: "boolean" } }, required: ["ids"] },
         output: { example: metarSample() },
       }),
@@ -744,7 +744,7 @@ app.get("/", (c) =>
         "GET /v1/tfr/history?state=&type=&from=&to=&limit=": `${PRICE_TFR_HISTORY} per call`,
         "GET /v1/tides?station=|lat=&lon=&date=&days=": `${PRICE_TIDES} per call`,
         "GET /v1/us/business-days?op=count|add|check|holidays&...": `${PRICE_HOLIDAYS} per call`,
-        "GET /v1/aviation/metar?ids=KPHL,KJFK&taf=false": `${PRICE_METAR} per call`,
+        "GET /v1/aviation/metar?ids=KDEN,KJFK&taf=false": `${PRICE_METAR} per call`,
         "GET /v1/refrigerants/{id}/pt?temp_f=|psig=": `${PRICE_PT} per call`,
         "GET /v1/epa608/questions?type=core|1|2|3|all&n=": QUESTIONS_PRICE_DESC,
         ...Object.fromEntries(banks.map((bank) => [`GET /v1/${bank.slug}/questions?type=${bankTypes(bank).join("|")}&n=`, QUESTIONS_PRICE_DESC])),
@@ -1040,7 +1040,7 @@ app.get("/llms.txt", (c) => {
 - GET ${b}/v1/tfr/history?state=&type=&from=&to=&limit= — Observed FAA TFR history including expired TFRs (${PRICE_TFR_HISTORY}).
 - GET ${b}/v1/tides?station=8518750&date=2026-12-30&days=1 (or ?lat=&lon=) — NOAA high/low tide predictions (${PRICE_TIDES}). Free sample: /v1/tides/sample.
 - GET ${b}/v1/us/business-days?op=count|add|check|holidays&... — US federal holidays & business days, OPM rules ${YEARS_COVERED} (${PRICE_HOLIDAYS}). Free sample: /v1/us/business-days/sample.
-- GET ${b}/v1/aviation/metar?ids=KPHL,KJFK&taf=false — Decoded METAR & optional TAF for 1-10 ICAO IDs (${PRICE_METAR}). Free sample: /v1/aviation/metar/sample.
+- GET ${b}/v1/aviation/metar?ids=KDEN,KJFK&taf=false — Decoded METAR & optional TAF for 1-10 ICAO IDs (${PRICE_METAR}). Free sample: /v1/aviation/metar/sample.
 
 ## Technical Reference & Study Endpoints (Paid)
 
