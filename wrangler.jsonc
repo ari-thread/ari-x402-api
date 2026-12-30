@@ -9,5 +9,15 @@
     "FACILITATOR_URL": "https://facilitator.payai.network",
     "NETWORK": "eip155:8453"
   },
+  "d1_databases": [
+    {
+      "binding": "TFR_DB",
+      "database_name": "ari-x402-tfr",
+      "database_id": "02228f6a-4958-43e3-a22c-cfc7930b3414"
+    }
+  ],
+  "triggers": {
+    "crons": ["15 * * * *"]
+  },
   "routes": [{ "pattern": "api.608fieldprep.com", "custom_domain": true }]
 }

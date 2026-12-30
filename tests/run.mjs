@@ -44,7 +44,7 @@ try {
   fs.symlinkSync(path.join(root, "node_modules"), path.join(temp, "node_modules"), "dir");
   const env = { ...process.env };
   delete env.ESBUILD;
-  for (const test of ["tests/epa608.test.mjs", "tests/banks.test.mjs"]) {
+  for (const test of ["tests/epa608.test.mjs", "tests/banks.test.mjs", "tests/expansion.test.mjs"]) {
     run(process.execPath, [test], { ...env, X402_TEST_BUNDLE: outfile });
   }
 } finally {

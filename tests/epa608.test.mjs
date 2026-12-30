@@ -62,8 +62,8 @@ bad.push("/v1/epa608/questions?type=bad","/v1/epa608/questions?type=constructor"
 for(const p of bad){
  const a=await req(p);
  const b=await req(p,pay(one));
- assert.equal(a.status,400,p+" "+await a.clone().text());
- assert.equal(b.status,400,p+" paid "+await b.clone().text());
+ assert.equal(a.status,402,p+" unpaid should challenge 402: "+await a.clone().text());
+ assert.equal(b.status,400,p+" paid should reject 400 without charge: "+await b.clone().text());
 }
 assert.equal(settlements().length,before);
 for(const p of ["/v1/epa608/questions/?n=10","/v1/epa608/%71uestions?n=10"]){

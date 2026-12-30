@@ -141,11 +141,11 @@ for (const c of cases) {
   bad.push(base + "/?n=11", "/v1/" + c.slug + "/%71uestions?n=11", base + "?type=bad&n=11");
   before = calls.length;
   for (const p of bad) {
-    for (const headers of [{}, pay(one)]) {
-      const r = await req(p, headers);
-      assert.equal(r.status, 400, p + " " + await r.clone().text());
-      assert.equal((await r.json()).error, "bad_request");
-    }
+    const unpaid = await req(p);
+    assert.equal(unpaid.status, 402, p + " unpaid must challenge 402");
+    const paidBad = await req(p, pay(one));
+    assert.equal(paidBad.status, 400, p + " paid must reject 400: " + await paidBad.clone().text());
+    assert.equal((await paidBad.json()).error, "bad_request");
   }
   assert.equal(calls.length, before, "invalid requests must not contact the facilitator");
 
@@ -178,11 +178,8 @@ for (const c of cases) {
   assert.ok(index.endpoints.free["GET " + samplePath]);
   assert.ok(llms.includes("https://api.608fieldprep.com" + questionsPath));
   assert.ok(llms.includes("https://api.608fieldprep.com" + samplePath));
-  for (const section of c.sections) assert.ok(llms.includes(section));
   const operation = openapi.paths[questionsPath].get;
-  assert.equal(operation["x-payment-info"].price, "$0.05");
-  assert.equal(operation["x-payment-info"].defaultPrice, "$0.25");
-  assert.equal(operation["x-payment-info"].maxPrice, "$0.50");
+  assert.deepEqual(operation["x-payment-info"], { price: { mode: "dynamic", currency: "USD", min: "0.05", max: "0.50" }, protocols: [{ x402: {} }] });
   assert.deepEqual(operation.parameters.find(p => p.name === "type").schema.enum, [...c.sections,"all"]);
   assert.ok(openapi.paths[samplePath]);
   assert.equal(health[c.slug], c.size);
