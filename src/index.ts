@@ -496,6 +496,8 @@ function buildMiddleware(env: Env): CachedMw {
       serviceName: SERVICE,
       tags: ["fcc", "grol", "mrop"],
       extensions: declareDiscoveryExtension({
+        input: { element: "all" },
+        inputSchema: { properties: { element: { type: "string", enum: ["1", "3", "all"], default: "all" } } },
         output: { example: { exams: grolReference.exams, pools: grolReference.pools } },
       }),
       unpaidResponseBody: unpaidBody(PRICE_UTIL, "/v1/grol/sample"),
@@ -1011,7 +1013,14 @@ app.get("/v1/grol/question", (c) => {
   const r = getGrolQuestionById(c.req.url);
   return json(c, r.body, r.status);
 });
-app.get("/v1/grol/structure", (c) => json(c, grolReference));
+app.get("/v1/grol/structure", (c) => {
+  const el = (c.req.query("element") || "all").trim().toLowerCase();
+  if (el !== "all" && el !== "1" && el !== "3") return json(c, { error: "bad_request", message: "element must be 1, 3, or all" }, 400);
+  if (el === "all") return json(c, grolReference);
+  const num = Number(el);
+  const subelements = Object.fromEntries(Object.entries(grolReference.subelements).filter(([, v]: any) => v.element === num));
+  return json(c, { ...grolReference, filter_element: num, subelements });
+});
 app.get("/v1/grol/formula", (c) => {
   const r = runGrolFormula(c.req.url);
   return json(c, r.body, r.status);

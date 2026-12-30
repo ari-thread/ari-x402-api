@@ -339,7 +339,9 @@ export function buildOpenApiSpec(baseUrl: string) {
       "/v1/grol/structure": {
         get: {
           summary: "FCC GROL / MROP exam structure and pass marks ($0.005, x402)",
-          parameters: [],
+          parameters: [
+            { name: "element", in: "query", schema: { type: "string", enum: ["1", "3", "all"], default: "all" }, description: "Optional filter to Element 1 or Element 3 (default all)" },
+          ],
           responses: { "200": { description: "OK" }, "402": pay402 },
           "x-payment-info": fixedPay("0.005"),
         },
